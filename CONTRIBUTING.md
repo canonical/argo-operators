@@ -49,7 +49,9 @@ Argo is deployed as part of Kubeflow Pipelines, so the charm follows the Argo ma
 2. Diff the two files and review the Argo objects (`argoproj.io` CRDs, `workflow-controller` Deployment and `workflow-controller-configmap`).
 3. Apply the changes to the charm:
     * CRDs: replace the `argoproj.io` CRDs in `charms/argo-controller/src/templates/crds.yaml` and update the header comment.
-      The `metacontroller.k8s.io` CRDs in that file are not part of the Argo upgrade.
+      The `metacontroller.k8s.io` CRDs in that file are also applied by the
+      [metacontroller-operator](https://github.com/canonical/metacontroller-operator) charm. Both charms overwrite them,
+      so they must stay identical to the ones in `metacontroller-operator`: update them whenever metacontroller is upgraded.
     * ConfigMap: `charms/argo-controller/src/templates/minio_configmap.yaml.j2`. The artifact repository endpoint and
       credentials come from the object storage relation.
     * Controller args and environment: `charms/argo-controller/src/components/pebble_component.py`.
