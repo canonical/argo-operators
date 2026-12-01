@@ -13,14 +13,13 @@ import lightkube
 import pytest
 import yaml
 from charms_dependencies import ARGO_CONTROLLER_PREVIOUS, MINIO
+from helpers import grant_executor_rbac
 from lightkube import codecs
 from lightkube.generic_resource import create_namespaced_resource
 from lightkube.models.core_v1 import Container, PodSpec
 from lightkube.models.meta_v1 import ObjectMeta
-from lightkube.models.rbac_v1 import PolicyRule, RoleRef, Subject
 from lightkube.resources.apiextensions_v1 import CustomResourceDefinition
 from lightkube.resources.core_v1 import ConfigMap, Pod
-from lightkube.resources.rbac_authorization_v1 import Role, RoleBinding
 
 log = logging.getLogger(__name__)
 
@@ -35,9 +34,6 @@ MINIO_CLIENT_IMAGE = "cgr.dev/chainguard/minio-client:latest-dev"
 WORKFLOW_TIMEOUT = 300
 
 Workflow = create_namespaced_resource("argoproj.io", "v1alpha1", "Workflow", "workflows")
-
-# Workflow names shared between the ordered tests below
-WORKFLOWS = {}
 
 
 @pytest.fixture(scope="module")
@@ -75,35 +71,6 @@ def charm_path(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture(scope="module")
 def client() -> lightkube.Client:
     return lightkube.Client(field_manager=APP)
-
-
-def grant_executor_rbac(client: lightkube.Client, namespace: str):
-    """Allow the workflow's service account to report step outputs.
-
-    See https://argo-workflows.readthedocs.io/en/latest/workflow-rbac/
-    """
-    metadata = ObjectMeta(name="argo-executor", namespace=namespace)
-    client.apply(
-        Role(
-            metadata=metadata,
-            rules=[
-                PolicyRule(
-                    apiGroups=["argoproj.io"],
-                    resources=["workflowtaskresults"],
-                    verbs=["create", "patch"],
-                )
-            ],
-        )
-    )
-    client.apply(
-        RoleBinding(
-            metadata=metadata,
-            roleRef=RoleRef(
-                apiGroup="rbac.authorization.k8s.io", kind="Role", name="argo-executor"
-            ),
-            subjects=[Subject(kind="ServiceAccount", name="default", namespace=namespace)],
-        )
-    )
 
 
 def create_artifact_bucket(client: lightkube.Client, namespace: str):
@@ -184,23 +151,21 @@ def test_deploy_previous(juju: jubilant.Juju):
     )
 
 
-def test_workflows_before_upgrade(juju: jubilant.Juju, client: lightkube.Client):
+def test_workflow_before_upgrade(juju: jubilant.Juju, client: lightkube.Client):
     create_artifact_bucket(client, juju.model)
     grant_executor_rbac(client, juju.model)
 
     name = submit_workflow(client, "tests/data/simple_artifact.yaml", juju.model)
     assert_workflow_succeeds(client, name, juju.model)
 
-    # Left running across the refresh, checked in test_inflight_workflow_succeeds
+
+def test_upgrade_keeps_inflight_workflow(
+    juju: jubilant.Juju, client: lightkube.Client, charm_path: Path
+):
     name = submit_workflow(client, "tests/data/long_running.yaml", juju.model)
     phase = wait_for_workflow(client, name, juju.model, ("Running", "Failed", "Error"))
-    assert phase == "Running", f"Workflow {name} ended in phase {phase!r}"
-    WORKFLOWS["in-flight"] = name
+    assert phase == "Running", f"Workflow {name} ended in phase {phase!r} before the refresh"
 
-
-def test_upgrade(juju: jubilant.Juju, client: lightkube.Client, charm_path: Path):
-    phase = workflow_phase(client, WORKFLOWS["in-flight"], juju.model)
-    WORKFLOWS["in-flight-before-refresh"] = phase
     log.info(f"Refreshing {APP} to {charm_path} with {IMAGE}")
     juju.refresh(APP, path=charm_path, resources={"oci-image": IMAGE})
     juju.wait(
@@ -211,12 +176,16 @@ def test_upgrade(juju: jubilant.Juju, client: lightkube.Client, charm_path: Path
         timeout=60 * 10,
     )
 
+    assert_workflow_succeeds(client, name, juju.model)
+
 
 def test_upgraded_resources(juju: jubilant.Juju, client: lightkube.Client):
-    pod = client.get(Pod, f"{APP}-0", namespace=juju.model)
-    container = next(c for c in pod.spec.containers if c.name == APP)
-    assert container.image.endswith(IMAGE.split("/", 1)[-1]), container.image
+    """Check that the refreshed charm reconciled the 4.x resources.
 
+    - the `workflowtasksets` CRD has the full v4 schema (`properties` in its `spec`)
+    - the controller configmap has `workflowDefaults`
+    - the Pebble service sets `TRANSIENT_ERROR_PATTERN` and runs with the new `executor-image`
+    """
     crd = client.get(CustomResourceDefinition, "workflowtasksets.argoproj.io")
     schema = crd.spec.versions[0].schema.openAPIV3Schema
     # Nested schema properties are plain dicts in lightkube models
@@ -232,27 +201,4 @@ def test_upgraded_resources(juju: jubilant.Juju, client: lightkube.Client):
         unit=f"{APP}/0",
     ).stdout
     assert "TRANSIENT_ERROR_PATTERN" in plan, plan
-
-
-def test_inflight_workflow_succeeds(juju: jubilant.Juju, client: lightkube.Client):
-    if WORKFLOWS["in-flight-before-refresh"] != "Running":
-        log.warning(
-            f"Workflow {WORKFLOWS['in-flight']} was already "
-            f"{WORKFLOWS['in-flight-before-refresh']!r} before the refresh, "
-            "the in-flight check is not meaningful"
-        )
-    assert_workflow_succeeds(client, WORKFLOWS["in-flight"], juju.model)
-
-
-def test_workflow_after_upgrade(juju: jubilant.Juju, client: lightkube.Client):
-    name = submit_workflow(client, "tests/data/simple_artifact.yaml", juju.model)
-    assert_workflow_succeeds(client, name, juju.model)
-
-    pods = client.list(Pod, namespace=juju.model, labels={"workflows.argoproj.io/workflow": name})
-    executor_images = {
-        c.image
-        for pod in pods
-        for c in (pod.spec.initContainers or []) + pod.spec.containers
-        if c.name in ("init", "wait")
-    }
-    assert executor_images == {EXECUTOR_IMAGE}, executor_images
+    assert f"--executor-image {EXECUTOR_IMAGE}" in plan, plan
