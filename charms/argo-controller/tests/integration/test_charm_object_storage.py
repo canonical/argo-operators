@@ -20,6 +20,7 @@ from charmed_kubeflow_chisme.testing import (
     get_pod_names,
 )
 from charms_dependencies import MINIO, S3_INTEGRATOR
+from helpers import grant_executor_rbac
 from pytest_operator.plugin import OpsTest
 
 METADATA = yaml.safe_load(Path("./metadata.yaml").read_text())
@@ -159,7 +160,7 @@ async def submit_workflow_using_artifact(ops_test: OpsTest):
         "wait",
         workflow_name,
         "--for=condition=Completed",
-        "--timeout=120s",
+        "--timeout=300s",
     )
     ret_code, stdout, stderr = await ops_test.run(*kubectl_wait_cmd)
     assert ret_code == 0, (
@@ -167,10 +168,22 @@ async def submit_workflow_using_artifact(ops_test: OpsTest):
         f" stdout:\n{stdout}\nstderr:\n{stderr}"
     )
 
+    # Completed is also set for failed workflows
+    _, phase, _ = await ops_test.run(
+        "kubectl",
+        f"--namespace={ops_test.model_name}",
+        "get",
+        workflow_name,
+        "-o",
+        "jsonpath={.status.phase}: {.status.message}",
+    )
+    assert phase.startswith("Succeeded"), f"Workflow {workflow_name} ended with {phase}"
 
-async def test_workflow_using_artifacts(ops_test: OpsTest):
+
+async def test_workflow_using_artifacts(ops_test: OpsTest, lightkube_client: lightkube.Client):
     # Argo will fail if the artifact bucket it uses does not exist
     await create_artifact_bucket(ops_test)
+    grant_executor_rbac(lightkube_client, ops_test.model_name)
 
     # Submit argo workflow using artifacts and wait for it to finish
     await submit_workflow_using_artifact(ops_test)
