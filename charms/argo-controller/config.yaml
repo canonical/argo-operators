@@ -12,7 +12,7 @@ options:
     description: S3 key prefix
   executor-image:
     type: string
-    default: docker.io/misohu/argoexec:4.1.6-ubuntu-26-04
+    default: docker.io/charmedkubeflow/argoexec:4.1.6-08a5b60-20261202084040
     description: |
       Image to use for runtime executor. Should be updated alongside updating the rest of the charm's images.
   kubelet-insecure:
