@@ -20,9 +20,9 @@ spec:
 
   - name: whalesay
     container:
-      image: docker/whalesay:latest
+      image: alpine:latest
       command: [sh, -c]
-      args: ["cowsay hello world | tee /tmp/hello_world.txt; echo sleeping before exit; sleep 10"]
+      args: ["echo hello world | tee /tmp/hello_world.txt; echo sleeping before exit; sleep 10"]
     outputs:
       artifacts:
       # generate hello-art artifact from /tmp/hello_world.txt
