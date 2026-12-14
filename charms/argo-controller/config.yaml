@@ -25,8 +25,8 @@ options:
     type: int
     default: 3600
     description: |
-      Seconds after which a finished Workflow is garbage collected. Applied to the default
-      ttlStrategy secondsAfterCompletion, secondsAfterSuccess and secondsAfterFailure.
+      Number of seconds to keep workflows after they finish before Argo automatically deletes them.
+      This value is applied to secondsAfterCompletion, secondsAfterSuccess, and secondsAfterFailure.
       Must be greater than 0.
   workflow-retry-limit:
     type: int
