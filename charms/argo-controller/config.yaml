@@ -21,3 +21,16 @@ options:
     description: |
       If true, Argo will skip checking kubelet's TLS certificate. Has no effect
       with other executors.
+  workflow-ttl-seconds:
+    type: int
+    default: 3600
+    description: |
+      Seconds after which a finished Workflow is garbage collected. Applied to the default
+      ttlStrategy secondsAfterCompletion, secondsAfterSuccess and secondsAfterFailure.
+      Must be greater than 0.
+  workflow-retry-limit:
+    type: int
+    default: 2
+    description: |
+      Default retryStrategy limit (maximum number of retries) applied to workflow templates.
+      Must be 0 or greater.

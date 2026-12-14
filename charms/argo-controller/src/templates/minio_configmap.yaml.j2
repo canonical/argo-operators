@@ -25,12 +25,12 @@ data:
   workflowDefaults: |
     spec:
       ttlStrategy:
-        secondsAfterCompletion: 3600
-        secondsAfterSuccess: 3600
-        secondsAfterFailure: 3600
+        secondsAfterCompletion: {{ workflow_ttl_seconds }}
+        secondsAfterSuccess: {{ workflow_ttl_seconds }}
+        secondsAfterFailure: {{ workflow_ttl_seconds }}
       templateDefaults:
         retryStrategy:
-          limit: '2'
+          limit: '{{ workflow_retry_limit }}'
           retryPolicy: OnError
 kind: ConfigMap
 metadata:

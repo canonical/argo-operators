@@ -254,6 +254,63 @@ def test_configmap_workflow_defaults(
     }
 
 
+def test_configmap_workflow_custom_config(
+    harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+):
+    """Test that the TTL and retry limit config options propagate to the configmap."""
+    harness.update_config({"workflow-ttl-seconds": 120, "workflow-retry-limit": 0})
+    harness.set_leader(True)
+    harness.begin()
+    harness.charm.leadership_gate.get_status = MagicMock(return_value=ActiveStatus())
+    add_sdi_relation_to_harness(harness, "object-storage", data=MOCK_OBJECT_STORAGE_DATA)
+    harness.charm.kubernetes_resources.component._get_missing_kubernetes_resources = MagicMock(
+        return_value=[]
+    )
+
+    harness.charm.on.install.emit()
+
+    applied = [
+        call.kwargs.get("obj", call.args[0] if call.args else None)
+        for call in mocked_lightkube_client.apply.call_args_list
+    ]
+    configmaps = [
+        obj
+        for obj in applied
+        if obj.kind == "ConfigMap" and obj.metadata.name == ARGO_CONTROLLER_CONFIGMAP
+    ]
+    workflow_defaults = yaml.safe_load(configmaps[-1].data["workflowDefaults"])
+    assert workflow_defaults["spec"]["ttlStrategy"] == {
+        "secondsAfterCompletion": 120,
+        "secondsAfterSuccess": 120,
+        "secondsAfterFailure": 120,
+    }
+    assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == "0"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param({"workflow-ttl-seconds": 0}, id="ttl-zero"),
+        pytest.param({"workflow-ttl-seconds": -1}, id="ttl-negative"),
+        pytest.param({"workflow-retry-limit": -1}, id="retry-negative"),
+    ],
+)
+def test_invalid_workflow_config_blocks(
+    config, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+):
+    """Test that invalid TTL or retry limit values block the charm and apply nothing."""
+    harness.update_config(config)
+    harness.set_leader(True)
+    harness.begin()
+    add_sdi_relation_to_harness(harness, "object-storage", data=MOCK_OBJECT_STORAGE_DATA)
+
+    harness.charm.on.install.emit()
+
+    assert isinstance(harness.charm.config_validation.status, BlockedStatus)
+    assert isinstance(harness.charm.unit.status, BlockedStatus)
+    mocked_lightkube_client.apply.assert_not_called()
+
+
 def test_pebble_services_running(
     harness, mocked_lightkube_client, mocked_kubernetes_service_patch
 ):
