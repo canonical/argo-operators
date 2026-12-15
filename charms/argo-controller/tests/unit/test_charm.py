@@ -335,11 +335,19 @@ def test_invalid_workflow_config_blocks(
     mocked_lightkube_client.apply.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "invalid_config",
+    [
+        pytest.param({"workflow-ttl-seconds": -1, "workflow-retry-limit": 1}, id="ttl-only"),
+        pytest.param({"workflow-ttl-seconds": 120, "workflow-retry-limit": -1}, id="retry-only"),
+        pytest.param({"workflow-ttl-seconds": -1, "workflow-retry-limit": -1}, id="both"),
+    ],
+)
 def test_workflow_config_recovers_after_fix(
-    harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+    invalid_config, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
 ):
     """Test that fixing invalid config unblocks reconciliation and applies the configmap."""
-    harness.update_config({"workflow-ttl-seconds": -1})
+    harness.update_config(invalid_config)
     harness.set_leader(True)
     harness.begin()
     harness.set_can_connect("argo-controller", True)
