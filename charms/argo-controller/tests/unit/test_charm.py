@@ -328,6 +328,52 @@ def test_invalid_workflow_config_blocks(
     mocked_lightkube_client.apply.assert_not_called()
 
 
+def test_workflow_config_recovers_after_fix(
+    harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+):
+    """Test that fixing invalid config unblocks reconciliation and applies the configmap."""
+    harness.update_config({"workflow-ttl-seconds": -1})
+    harness.set_leader(True)
+    harness.begin()
+    harness.set_can_connect("argo-controller", True)
+    harness.charm.leadership_gate.get_status = MagicMock(return_value=ActiveStatus())
+    add_sdi_relation_to_harness(harness, "object-storage", data=MOCK_OBJECT_STORAGE_DATA)
+    harness.charm.kubernetes_resources.component._get_missing_kubernetes_resources = MagicMock(
+        return_value=[]
+    )
+
+    harness.charm.on.install.emit()
+    assert isinstance(harness.charm.unit.status, BlockedStatus)
+    mocked_lightkube_client.apply.assert_not_called()
+
+    fixed_ttl_seconds = 120
+    fixed_retry_limit = 1
+    harness.update_config(
+        {"workflow-ttl-seconds": fixed_ttl_seconds, "workflow-retry-limit": fixed_retry_limit}
+    )
+
+    assert isinstance(harness.charm.unit.status, ActiveStatus)
+    applied = [
+        call.kwargs.get("obj", call.args[0] if call.args else None)
+        for call in mocked_lightkube_client.apply.call_args_list
+    ]
+    configmaps = [
+        obj
+        for obj in applied
+        if obj.kind == "ConfigMap" and obj.metadata.name == ARGO_CONTROLLER_CONFIGMAP
+    ]
+    assert configmaps
+    workflow_defaults = yaml.safe_load(configmaps[-1].data["workflowDefaults"])
+    assert workflow_defaults["spec"]["ttlStrategy"] == {
+        "secondsAfterCompletion": fixed_ttl_seconds,
+        "secondsAfterSuccess": fixed_ttl_seconds,
+        "secondsAfterFailure": fixed_ttl_seconds,
+    }
+    assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == str(
+        fixed_retry_limit
+    )
+
+
 def test_pebble_services_running(
     harness, mocked_lightkube_client, mocked_kubernetes_service_patch
 ):
