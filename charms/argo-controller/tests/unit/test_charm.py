@@ -254,12 +254,15 @@ def test_configmap_workflow_defaults(
     }
 
 
+@pytest.mark.parametrize(
+    "ttl_seconds",
+    [pytest.param(120, id="ttl-120"), pytest.param(0, id="ttl-zero")],
+)
 def test_configmap_workflow_custom_config(
-    harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+    ttl_seconds, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
 ):
-    """Test that the TTL and retry limit config options propagate to the configmap."""
-    TTL_SECONDS = 120
-    harness.update_config({"workflow-ttl-seconds": TTL_SECONDS, "workflow-retry-limit": 0})
+    """Test that valid TTL and retry config options propagate to the configmap."""
+    harness.update_config({"workflow-ttl-seconds": ttl_seconds, "workflow-retry-limit": 0})
     harness.set_leader(True)
     harness.begin()
     harness.charm.leadership_gate.get_status = MagicMock(return_value=ActiveStatus())
@@ -281,9 +284,9 @@ def test_configmap_workflow_custom_config(
     ]
     workflow_defaults = yaml.safe_load(configmaps[-1].data["workflowDefaults"])
     assert workflow_defaults["spec"]["ttlStrategy"] == {
-        "secondsAfterCompletion": TTL_SECONDS,
-        "secondsAfterSuccess": TTL_SECONDS,
-        "secondsAfterFailure": TTL_SECONDS,
+        "secondsAfterCompletion": ttl_seconds,
+        "secondsAfterSuccess": ttl_seconds,
+        "secondsAfterFailure": ttl_seconds,
     }
     assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == "0"
 
@@ -292,13 +295,8 @@ def test_configmap_workflow_custom_config(
     "config, expected_message",
     [
         pytest.param(
-            {"workflow-ttl-seconds": 0},
-            "Invalid config: workflow-ttl-seconds must be greater than 0",
-            id="ttl-zero",
-        ),
-        pytest.param(
             {"workflow-ttl-seconds": -1},
-            "Invalid config: workflow-ttl-seconds must be greater than 0",
+            "Invalid config: workflow-ttl-seconds must be non-negative",
             id="ttl-negative",
         ),
         pytest.param(

@@ -27,7 +27,7 @@ options:
     description: |
       Number of seconds to keep workflows after they finish before Argo automatically deletes them.
       This value is applied to secondsAfterCompletion, secondsAfterSuccess, and secondsAfterFailure.
-      Must be greater than 0.
+      Must be 0 or greater.
   workflow-retry-limit:
     type: int
     default: 2
