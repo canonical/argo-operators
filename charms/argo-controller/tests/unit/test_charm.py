@@ -289,15 +289,31 @@ def test_configmap_workflow_custom_config(
 
 
 @pytest.mark.parametrize(
-    "config",
+    "config, expected_message",
     [
-        pytest.param({"workflow-ttl-seconds": 0}, id="ttl-zero"),
-        pytest.param({"workflow-ttl-seconds": -1}, id="ttl-negative"),
-        pytest.param({"workflow-retry-limit": -1}, id="retry-negative"),
+        pytest.param(
+            {"workflow-ttl-seconds": 0},
+            "Invalid config: workflow-ttl-seconds must be greater than 0",
+            id="ttl-zero",
+        ),
+        pytest.param(
+            {"workflow-ttl-seconds": -1},
+            "Invalid config: workflow-ttl-seconds must be greater than 0",
+            id="ttl-negative",
+        ),
+        pytest.param(
+            {"workflow-retry-limit": -1},
+            "Invalid config: workflow-retry-limit must be 0 or greater",
+            id="retry-negative",
+        ),
     ],
 )
 def test_invalid_workflow_config_blocks(
-    config, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+    config,
+    expected_message,
+    harness,
+    mocked_lightkube_client,
+    mocked_kubernetes_service_patch,
 ):
     """Test that invalid TTL or retry limit values block the charm and apply nothing."""
     harness.update_config(config)
@@ -308,7 +324,9 @@ def test_invalid_workflow_config_blocks(
     harness.charm.on.install.emit()
 
     assert isinstance(harness.charm.config_validation.status, BlockedStatus)
+    assert harness.charm.config_validation.status.message == expected_message
     assert isinstance(harness.charm.unit.status, BlockedStatus)
+    assert harness.charm.unit.status.message == f"[workflow-config-validation] {expected_message}"
     mocked_lightkube_client.apply.assert_not_called()
 
 
