@@ -255,14 +255,19 @@ def test_configmap_workflow_defaults(
 
 
 @pytest.mark.parametrize(
-    "ttl_seconds",
-    [pytest.param(120, id="ttl-120"), pytest.param(0, id="ttl-zero")],
+    "ttl_seconds, retry_limit",
+    [
+        pytest.param(0, 0, id="ttl-0-retry-0"),
+        pytest.param(120, 2, id="ttl-120-retry-2"),
+    ],
 )
 def test_configmap_workflow_custom_config(
-    ttl_seconds, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+    ttl_seconds, retry_limit, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
 ):
     """Test that valid TTL and retry config options propagate to the configmap."""
-    harness.update_config({"workflow-ttl-seconds": ttl_seconds, "workflow-retry-limit": 0})
+    harness.update_config(
+        {"workflow-ttl-seconds": ttl_seconds, "workflow-retry-limit": retry_limit}
+    )
     harness.set_leader(True)
     harness.begin()
     harness.charm.leadership_gate.get_status = MagicMock(return_value=ActiveStatus())
@@ -288,7 +293,9 @@ def test_configmap_workflow_custom_config(
         "secondsAfterSuccess": ttl_seconds,
         "secondsAfterFailure": ttl_seconds,
     }
-    assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == "0"
+    assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == str(
+        retry_limit
+    )
 
 
 @pytest.mark.parametrize(
