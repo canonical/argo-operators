@@ -258,7 +258,8 @@ def test_configmap_workflow_custom_config(
     harness, mocked_lightkube_client, mocked_kubernetes_service_patch
 ):
     """Test that the TTL and retry limit config options propagate to the configmap."""
-    harness.update_config({"workflow-ttl-seconds": 120, "workflow-retry-limit": 0})
+    TTL_SECONDS = 120
+    harness.update_config({"workflow-ttl-seconds": TTL_SECONDS, "workflow-retry-limit": 0})
     harness.set_leader(True)
     harness.begin()
     harness.charm.leadership_gate.get_status = MagicMock(return_value=ActiveStatus())
@@ -280,9 +281,9 @@ def test_configmap_workflow_custom_config(
     ]
     workflow_defaults = yaml.safe_load(configmaps[-1].data["workflowDefaults"])
     assert workflow_defaults["spec"]["ttlStrategy"] == {
-        "secondsAfterCompletion": 120,
-        "secondsAfterSuccess": 120,
-        "secondsAfterFailure": 120,
+        "secondsAfterCompletion": TTL_SECONDS,
+        "secondsAfterSuccess": TTL_SECONDS,
+        "secondsAfterFailure": TTL_SECONDS,
     }
     assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == "0"
 
