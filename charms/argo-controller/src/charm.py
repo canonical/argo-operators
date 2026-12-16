@@ -32,6 +32,11 @@ from lightkube.resources.core_v1 import ConfigMap, Secret
 from ops import main
 from ops.charm import CharmBase
 
+from components.config_validation_component import (
+    RETRY_LIMIT_CONFIG_NAME,
+    TTL_CONFIG_NAME,
+    WorkflowConfigValidationComponent,
+)
 from components.pebble_component import (
     ARGO_CONTROLLER_CONFIGMAP,
     ARGO_KEYFORMAT,
@@ -91,6 +96,14 @@ class ArgoControllerOperator(CharmBase):
             depends_on=[],
         )
 
+        self.config_validation = self.charm_reconciler.add(
+            component=WorkflowConfigValidationComponent(
+                charm=self,
+                name="workflow-config-validation",
+            ),
+            depends_on=[self.leadership_gate],
+        )
+
         self.s3_relations_conflict_detector = self.charm_reconciler.add(
             component=RelationCountGateComponent(
                 charm=self,
@@ -146,6 +159,7 @@ class ArgoControllerOperator(CharmBase):
             ),
             depends_on=[
                 self.leadership_gate,
+                self.config_validation,
                 self.s3_relations_conflict_detector,
                 self.object_storage_relation,
                 self.s3_relation,
@@ -227,6 +241,8 @@ class ArgoControllerOperator(CharmBase):
                 "s3_region": s3_region,
                 "kubelet_insecure": self.model.config["kubelet-insecure"],
                 "key_format": ARGO_KEYFORMAT,
+                "workflow_ttl_seconds": self.model.config[TTL_CONFIG_NAME],
+                "workflow_retry_limit": self.model.config[RETRY_LIMIT_CONFIG_NAME],
             }
 
         return context

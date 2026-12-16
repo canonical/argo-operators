@@ -254,6 +254,141 @@ def test_configmap_workflow_defaults(
     }
 
 
+@pytest.mark.parametrize(
+    "ttl_seconds, retry_limit",
+    [
+        pytest.param(0, 0, id="ttl-0-retry-0"),
+        pytest.param(120, 2, id="ttl-120-retry-2"),
+    ],
+)
+def test_configmap_workflow_custom_config(
+    ttl_seconds, retry_limit, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+):
+    """Test that valid TTL and retry config options propagate to the configmap."""
+    harness.update_config(
+        {"workflow-ttl-seconds": ttl_seconds, "workflow-retry-limit": retry_limit}
+    )
+    harness.set_leader(True)
+    harness.begin()
+    harness.charm.leadership_gate.get_status = MagicMock(return_value=ActiveStatus())
+    add_sdi_relation_to_harness(harness, "object-storage", data=MOCK_OBJECT_STORAGE_DATA)
+    harness.charm.kubernetes_resources.component._get_missing_kubernetes_resources = MagicMock(
+        return_value=[]
+    )
+
+    harness.charm.on.install.emit()
+
+    applied = [
+        call.kwargs.get("obj", call.args[0] if call.args else None)
+        for call in mocked_lightkube_client.apply.call_args_list
+    ]
+    configmaps = [
+        obj
+        for obj in applied
+        if obj.kind == "ConfigMap" and obj.metadata.name == ARGO_CONTROLLER_CONFIGMAP
+    ]
+    workflow_defaults = yaml.safe_load(configmaps[-1].data["workflowDefaults"])
+    assert workflow_defaults["spec"]["ttlStrategy"] == {
+        "secondsAfterCompletion": ttl_seconds,
+        "secondsAfterSuccess": ttl_seconds,
+        "secondsAfterFailure": ttl_seconds,
+    }
+    assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == str(
+        retry_limit
+    )
+
+
+@pytest.mark.parametrize(
+    "config, expected_message",
+    [
+        pytest.param(
+            {"workflow-ttl-seconds": -1},
+            "Invalid config: workflow-ttl-seconds must be 0 or greater",
+            id="ttl-negative",
+        ),
+        pytest.param(
+            {"workflow-retry-limit": -1},
+            "Invalid config: workflow-retry-limit must be 0 or greater",
+            id="retry-negative",
+        ),
+    ],
+)
+def test_invalid_workflow_config_blocks(
+    config,
+    expected_message,
+    harness,
+    mocked_lightkube_client,
+    mocked_kubernetes_service_patch,
+):
+    """Test that invalid TTL or retry limit values block the charm and apply nothing."""
+    harness.update_config(config)
+    harness.set_leader(True)
+    harness.begin()
+    add_sdi_relation_to_harness(harness, "object-storage", data=MOCK_OBJECT_STORAGE_DATA)
+
+    harness.charm.on.install.emit()
+
+    assert isinstance(harness.charm.config_validation.status, BlockedStatus)
+    assert harness.charm.config_validation.status.message == expected_message
+    assert isinstance(harness.charm.unit.status, BlockedStatus)
+    assert harness.charm.unit.status.message == f"[workflow-config-validation] {expected_message}"
+    mocked_lightkube_client.apply.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "invalid_config",
+    [
+        pytest.param({"workflow-ttl-seconds": -1, "workflow-retry-limit": 1}, id="ttl-only"),
+        pytest.param({"workflow-ttl-seconds": 120, "workflow-retry-limit": -1}, id="retry-only"),
+        pytest.param({"workflow-ttl-seconds": -1, "workflow-retry-limit": -1}, id="both"),
+    ],
+)
+def test_workflow_config_recovers_after_fix(
+    invalid_config, harness, mocked_lightkube_client, mocked_kubernetes_service_patch
+):
+    """Test that fixing invalid config unblocks reconciliation and applies the configmap."""
+    harness.update_config(invalid_config)
+    harness.set_leader(True)
+    harness.begin()
+    harness.set_can_connect("argo-controller", True)
+    harness.charm.leadership_gate.get_status = MagicMock(return_value=ActiveStatus())
+    add_sdi_relation_to_harness(harness, "object-storage", data=MOCK_OBJECT_STORAGE_DATA)
+    harness.charm.kubernetes_resources.component._get_missing_kubernetes_resources = MagicMock(
+        return_value=[]
+    )
+
+    harness.charm.on.install.emit()
+    assert isinstance(harness.charm.unit.status, BlockedStatus)
+    mocked_lightkube_client.apply.assert_not_called()
+
+    fixed_ttl_seconds = 120
+    fixed_retry_limit = 1
+    harness.update_config(
+        {"workflow-ttl-seconds": fixed_ttl_seconds, "workflow-retry-limit": fixed_retry_limit}
+    )
+
+    assert isinstance(harness.charm.unit.status, ActiveStatus)
+    applied = [
+        call.kwargs.get("obj", call.args[0] if call.args else None)
+        for call in mocked_lightkube_client.apply.call_args_list
+    ]
+    configmaps = [
+        obj
+        for obj in applied
+        if obj.kind == "ConfigMap" and obj.metadata.name == ARGO_CONTROLLER_CONFIGMAP
+    ]
+    assert configmaps
+    workflow_defaults = yaml.safe_load(configmaps[-1].data["workflowDefaults"])
+    assert workflow_defaults["spec"]["ttlStrategy"] == {
+        "secondsAfterCompletion": fixed_ttl_seconds,
+        "secondsAfterSuccess": fixed_ttl_seconds,
+        "secondsAfterFailure": fixed_ttl_seconds,
+    }
+    assert workflow_defaults["spec"]["templateDefaults"]["retryStrategy"]["limit"] == str(
+        fixed_retry_limit
+    )
+
+
 def test_pebble_services_running(
     harness, mocked_lightkube_client, mocked_kubernetes_service_patch
 ):
