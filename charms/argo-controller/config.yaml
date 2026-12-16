@@ -28,9 +28,13 @@ options:
       Number of seconds to keep workflows after they finish before Argo automatically deletes them.
       This value is applied to secondsAfterCompletion, secondsAfterSuccess, and secondsAfterFailure.
       Must be 0 or greater.
+      The default matches the Kubeflow Pipelines Argo manifests:
+      https://github.com/kubeflow/pipelines/blob/5e332452b7b0dc60cd8f4e71ab191827f7211eef/manifests/kustomize/third-party/argo/base/workflow-controller-configmap-patch.yaml#L52-L55
   workflow-retry-limit:
     type: int
     default: 2
     description: |
       Default retryStrategy limit (maximum number of retries) applied to workflow templates.
       Must be 0 or greater.
+      The default matches the Kubeflow Pipelines Argo manifests:
+      https://github.com/kubeflow/pipelines/blob/5e332452b7b0dc60cd8f4e71ab191827f7211eef/manifests/kustomize/third-party/argo/base/workflow-controller-configmap-patch.yaml#L58
