@@ -303,7 +303,7 @@ def test_configmap_workflow_custom_config(
     [
         pytest.param(
             {"workflow-ttl-seconds": -1},
-            "Invalid config: workflow-ttl-seconds must be non-negative",
+            "Invalid config: workflow-ttl-seconds must be 0 or greater",
             id="ttl-negative",
         ),
         pytest.param(
