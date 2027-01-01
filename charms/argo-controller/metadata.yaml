@@ -12,7 +12,7 @@ resources:
     type: oci-image
     description: 'Backing OCI image'
     auto-fetch: true
-    upstream-source: docker.io/charmedkubeflow/workflow-controller:4.1.6-82ce611-20261202110637
+    upstream-source: docker.io/charmedkubeflow/workflow-controller:4.1.6-c0527c1-20270101040954
 containers:
   argo-controller:
     resource: oci-image
